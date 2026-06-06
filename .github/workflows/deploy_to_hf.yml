@@ -1,0 +1,58 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# .github/workflows/deploy_to_hf.yml
+#
+# Syncs the GitHub repo to HuggingFace Spaces on every push to `main`.
+#
+# Required GitHub Secrets (Settings → Secrets and variables → Actions):
+#   HF_TOKEN      — HuggingFace write-access personal access token
+#   HF_USERNAME   — Your HuggingFace username
+#   HF_SPACE_NAME — The name of your HuggingFace Space
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Deploy to HuggingFace Spaces
+
+on:
+  push:
+    branches:
+      - main          # auto-deploy on every push to main
+  workflow_dispatch:  # allow manual trigger from GitHub Actions tab
+
+jobs:
+  sync-to-huggingface:
+    name: Sync → HuggingFace Space
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Check out full repo history (required for git push with LFS)
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history required for force-push
+          lfs: true        # pull LFS objects if any large files exist
+
+      # 2. Set git identity for the push
+      - name: Configure git identity
+        run: |
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name  "github-actions[bot]"
+
+      # 2.1 Ensure Git LFS is available and fetch LFS objects
+      - name: Install and configure Git LFS
+        run: |
+          sudo apt-get update && sudo apt-get install -y git-lfs || true
+          git lfs install --local || git lfs install
+          # fetch LFS objects for the current checkout (safe even if none exist)
+          git lfs fetch --all || true
+          git lfs pull || true
+
+      # 3. Push to HuggingFace Spaces git endpoint
+      #    URL format: https://USERNAME:TOKEN@huggingface.co/spaces/USERNAME/SPACE_NAME
+      - name: Push to HuggingFace Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_USERNAME: ${{ secrets.HF_USERNAME }}
+          HF_SPACE_NAME: ${{ secrets.HF_SPACE_NAME }}
+        run: |
+          git remote add huggingface \
+            https://${HF_USERNAME}:${HF_TOKEN}@huggingface.co/spaces/${HF_USERNAME}/${HF_SPACE_NAME}
+          git push huggingface main --force
